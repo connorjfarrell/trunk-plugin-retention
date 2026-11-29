@@ -41,7 +41,10 @@ disk's size isn't known, and is then skipped.
 - A call's age is when its newest file last changed. It goes by file time, so files copied without
   keeping their times look new. A file whose time can't be read counts as just written.
 - The size limits count call files only, not other data on the disk, and are met to the minute: up
-  to a minute of calls more than needed can go.
+  to a minute of calls more than needed can go. A file counts by the space it takes on the disk (whole
+  blocks, so a few-KB call JSON counts as 4 KB), not by its length: with millions of small files the two
+  differ by several percent, and a limit by length let a full disk look under its limit. (On Windows a file
+  counts by its length.)
 - A pass walks the folder twice, a folder at a time (to find where the limit falls, then to delete),
   so its memory does not grow with the number of calls. (A dry run over about 35 GB of recordings
   finished within a minute and the plugin stood at under 10 MB afterwards; I didn't measure its peak.)

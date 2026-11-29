@@ -101,7 +101,30 @@ struct Call {
     files: Vec<(PathBuf, u64)>,
     /// The latest any of its files changed.
     newest: SystemTime,
+    /// What the files take on the disk (whole blocks), which a size limit is about.
     bytes: u64,
+}
+
+/// What a file takes on the disk. A file is stored in whole blocks, so millions of small files
+/// (a call's JSON is a few KB) take noticeably more than their lengths add up to; a limit that counts
+/// lengths lets the disk fill while the folder looks small enough. (Tests count lengths, to keep
+/// their sums round; `allocated` is tested on its own.)
+fn disk_use(m: &fs::Metadata) -> u64 {
+    #[cfg(all(unix, not(test)))]
+    {
+        allocated(m)
+    }
+    #[cfg(not(all(unix, not(test))))]
+    {
+        m.len()
+    }
+}
+
+/// The blocks a file occupies, as the file system counts them (512-byte units); at least its length.
+#[cfg(unix)]
+fn allocated(m: &fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    (m.blocks() * 512).max(m.len())
 }
 
 /// What a pass found and did (or, in a dry run, would do).
@@ -183,7 +206,7 @@ fn walk(dir: &Path, mut f: impl FnMut(Call)) {
                 if !name.ends_with(".transcript.json") {
                     c.newest = c.newest.max(t);
                 }
-                c.bytes += m.len();
+                c.bytes += disk_use(&m);
             }
         }
         for (stem, c) in by_call {
@@ -483,6 +506,20 @@ mod tests {
         assert_eq!((rep.calls, rep.files, rep.bytes), (2, 4, 200));
         assert_eq!(rep.why, ["older than the age limit"]);
         assert_eq!(left(&r).len(), 1, "{:?}", left(&r));
+    }
+
+    /// A small file takes whole blocks on the disk, and a big one at least its length.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_counts_by_the_blocks_it_takes() {
+        let r = root("blocks");
+        let (small, big) = (r.join("small"), r.join("big"));
+        write(&small, 10);
+        write(&big, 1_000_000);
+        let (s, b) = (allocated(&fs::metadata(&small).unwrap()), allocated(&fs::metadata(&big).unwrap()));
+        // (A file system may keep a tiny file in its inode: then it takes no more than its length.)
+        assert!(s >= 10 && (s % 512 == 0 || s == 10), "{s}");
+        assert!(b >= 1_000_000 && b % 512 == 0, "{b}");
     }
 
     #[test]
