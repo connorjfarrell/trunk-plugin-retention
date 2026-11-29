@@ -2,6 +2,12 @@
 
 Each version's section is its GitHub release notes.
 
+## [0.1.2] — 2026-11-28
+
+- Size limits (**Keep at most, GB** and **Keep at most, % of the disk**) count each file by the blocks it takes on the disk, not by its length.
+  With millions of small files the disk can be full while the files' lengths add up to less than the limit, and nothing was deleted.
+  (Unix; on Windows a file still counts by its length.)
+
 ## [0.1.1] — 2026-11-13
 
 - A transcription plugin's `<call>.transcript.json` goes with its call, and doesn't change how old the call is (a
