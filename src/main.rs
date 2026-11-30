@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sysinfo::Disks;
-use trunk_recorder_plugin::{ConcludedCall, Host, Manifest, NoConfig, Plugin, Setup, State};
+use trunk_recorder_plugin::{ConcludedCall, Host, Manifest, NoConfig, Plugin, Setup, State, Topic};
 
 /// Between passes.
 const EVERY: Duration = Duration::from_secs(600);
@@ -337,7 +337,7 @@ impl Plugin for Retention {
             name: "Retention".into(),
             // It looks at the folder on a timer; a busy recorder also wakes it early,
             // because the folder can grow faster than the timer notices.
-            subscribe: vec!["call.concluded".into()],
+            subscribe: vec![Topic::CallConcluded],
             // The id, version, description, … come from Cargo.toml.
             ..trunk_recorder_plugin::manifest!()
         }
@@ -711,7 +711,7 @@ mod tests {
 
     #[test]
     fn it_subscribes_to_concluded_calls() {
-        assert_eq!(Retention::manifest().subscribe, vec!["call.concluded".to_string()]);
+        assert_eq!(Retention::manifest().subscribe, vec![Topic::CallConcluded]);
     }
 
     #[test]
