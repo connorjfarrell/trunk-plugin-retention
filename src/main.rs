@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sysinfo::Disks;
-use trunk_recorder_plugin::{ConcludedCall, Host, Manifest, NoConfig, Plugin, Setup, State};
+use trunk_recorder_plugin::{ConcludedCall, Host, Manifest, NoConfig, Outcome, Plugin, Setup, State};
 
 /// Between passes.
 const EVERY: Duration = Duration::from_secs(600);
@@ -321,6 +321,7 @@ fn disk_total(path: &Path) -> Option<u64> {
 }
 
 struct Retention {
+    host: Host,
     /// A message wakes the worker for a pass; dropping it ends the worker.
     stop: Option<Sender<()>>,
     /// Calls concluded since the worker was last woken.
@@ -361,6 +362,7 @@ impl Plugin for Retention {
             host.status(State::Warning, "No limit is set, so nothing is deleted. Set one in this plugin's settings.");
         }
         let (stop, rx) = mpsc::channel::<()>();
+        let reporter = host.clone();
         let worker = std::thread::Builder::new()
             .name("retention".into())
             .spawn(move || {
@@ -404,10 +406,12 @@ impl Plugin for Retention {
                 }
             })
             .map_err(|e| format!("can't start the worker: {e}"))?;
-        Ok(Retention { stop: Some(stop), concluded: 0, worker: Some(worker) })
+        Ok(Retention { host: reporter, stop: Some(stop), concluded: 0, worker: Some(worker) })
     }
 
-    fn call_concluded(&mut self, _call: ConcludedCall) {
+    fn call_concluded(&mut self, call: ConcludedCall) {
+        // The recorder keeps a call's files until every plugin it gave the call to reports on it. Counting it is all this plugin does with one.
+        self.host.call_result(&call.path, Outcome::Ok, "", "");
         self.concluded += 1;
         if self.concluded >= WAKE_EVERY {
             self.concluded = 0;
@@ -712,6 +716,18 @@ mod tests {
     #[test]
     fn it_subscribes_to_concluded_calls() {
         assert_eq!(Retention::manifest().subscribe, vec!["call.concluded".to_string()]);
+    }
+
+    #[test]
+    fn every_concluded_call_is_reported() {
+        let dir = testing::temp_dir("retention");
+        let hello = testing::hello(&dir, json!({ "maxAgeDays": 90 }));
+        let calls: Vec<_> = (101..104).map(|tg| testing::call(&dir, "sys1", tg)).collect();
+        let msgs = std::iter::once(HostMessage::Hello(hello)).chain(calls.iter().cloned().map(HostMessage::CallConcluded));
+        let out = testing::run::<Retention>(msgs);
+        assert!(out.ready());
+        let want: Vec<_> = calls.iter().map(|c| (c.path.clone(), Outcome::Ok, String::new(), String::new())).collect();
+        assert_eq!(out.results(), want);
     }
 
     #[test]
